@@ -78,6 +78,8 @@ dsh 官方 CLI **硬性拒绝** `--host 0.0.0.0`（理由：会向网络暴露�
 ## 环境要求
 
 - Windows 10/11 x64；Node.js ≥ 22.19（或 ≥ 24）；pnpm（仓库内按 `packageManager` 自动采用 11.7.0）
+  - 注：上游自 dsh v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`；实测 Node 22.23 仍可构建与运行，但**推荐 Node 24.9+** 以贴合上游声明
+- 磁盘/内存：构建期需要约 **8GB 以上可用提交内存**（Windows 若未配置页面文件，提交上限＝物理内存；提交不足会导致 `tsc`/`git` 报 out of memory）
 - Ollama（默认本地模型 qwen3:8b）或 DeepSeek API Key（UI 内配置）
 - 首次使用：`cd desktop && npm install`；在 `dsh-home\` 创建 `.env` 写入 `OLLAMA_PLACEHOLDER_KEY=ollama`（本地无鉴权服务器所需占位凭证）
 

@@ -50,6 +50,8 @@
 
 | 2026-11-14 | 升级 dsh 至 **v0.2.2-rc.3**（fcc0ad462172→39163dd30f70，1371 提交）；壳侧适配逻辑无需变更。烟测 `ws=OPEN`+几何 `overlap:false`、重启闭环 `webUp=true`、LAN `HTTP 200`+`LAN-WS-OPEN` 全通过；上游 gate 10/10 通过。清理 4 个孤儿包（`api/account-controller`、`credentials/deepseek-account-platform`、`document/office-to-pdf`、`experimental/ptc-runtime-python`）。**LAN 端口回退机制首次"空转通过"**：保留段漂移为 `3306-3405`，3280 恢复可用 → 直接用 3280，状态栏显示「局域网 开 3280」（回退逻辑保留作保险）。本次依赖下载较慢（13m38s，网络约 49 KiB/s），构建 gate 耗时 753s |
 
+| 2026-11-20 | 升级 dsh 至 **v0.2.2-rc.5**（39163dd30f70→2e39e70496aa，1045 提交）；壳侧适配逻辑无需变更。烟测 `ws=OPEN`+几何 `overlap:false`、重启闭环 `webUp=true`、LAN `HTTP 200`+`LAN-WS-OPEN`（3280，状态栏「开 3280」）全通过；上游 gate 10/10 通过。清理 4 个孤儿包（`client/ui-settings-plugin-inventory`、`client/ui-settings-plugins`、`credentials/deepseek-account`、`session/tool-working-directory`）。**首次构建因 Windows 提交内存耗尽失败**（详见踩坑 #34），用户关闭部分应用释放 30GB 后构建成功。**上游已将 `engines.node` 提高到 `>=24.9.0`**（本机 v22.23.2 仍可构建，但后续应升级，见 §8-35） |
+
 **当前状态**：所有 dsh/壳进程均已停止（干净的关机状态），Ollama 常驻服务在线。2026-08-16 深夜全量回归全部通过（见 §11）。环境随时可启动使用。
 
 ## 2. 目录结构与资产清单
@@ -71,7 +73,7 @@
 │   #   ASCII 名取代中文名后，deploy-win.bat 那层「中文入口→ASCII 转发」的间接已无必要，故合并删除。
 ├── references\          # 设计参考项目（本地拉取；**已加入 .gitignore，永不入库**）
 │
-├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.2-rc.3，2026-11-14 升级）
+├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.2-rc.5，2026-11-20 升级）
 │   ├── apps\cli\src\bin.ts      # dsh CLI 入口（源模式经 tsx 运行）
 │   ├── apps\web\dist\           # Web 前端构建产物（vite 输出，约 12MB）
 │   ├── packages\*\*\lib\        # 各 TS 包构建产物（tsc/tsdown 输出）
@@ -408,6 +410,14 @@ node --import "$TSX_URL" \
     Get-NetTCPConnection -LocalPort 3180 -ErrorAction SilentlyContinue |
       Select-Object State,OwningProcess -Unique
     ```
+34. **Windows「提交内存」耗尽会让构建和 git 直接失败，且与物理内存无关**（2026-11-20 实测）：本机**未配置页面文件**（`AutomaticManagedPagefile = False`，`Win32_PageFileUsage` 为空），因此**提交上限 = 物理内存 95.6GB**。当其它应用把它占到 95.1GB（仅剩 0.5GB）时，`tsc` 报 `Fatal process out of memory: Zone`、`git status` 报 `fatal: Out of memory, malloc failed (tried to allocate 1048576 bytes)` —— 而任务管理器显示的**物理内存仍剩 36GB**，极易误判为"内存充足、是代码问题"。**判据**：
+    ```powershell
+    $os = Get-CimInstance Win32_OperatingSystem
+    'limit GB: ' + [math]::Round($os.TotalVirtualMemorySize/1MB,1)
+    'free  GB: ' + [math]::Round($os.FreeVirtualMemory/1MB,2)   # 这才是提交余量
+    ```
+    处置：关闭占用大的应用（本机 Marvis 三个实例合计约 12GB 私有内存是大户），或配置系统托管页面文件（需管理员 + 通常重启）。实测释放到 29.9GB 后同一构建一次通过（381 artifacts）。**注意**：提交耗尽时应用本身也起不来（dsh 插件加载失败、看门狗反复 spawn），不要误判成版本升级引入的故障。
+35. **上游自 v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`**（2026-11-20 发现）：`pnpm install` 会打 `Unsupported engine` 警告。实测本机 **Node v22.23.2 仍能完成构建与全部烟测**，故未强制升级；但这已超出上游声明的支持范围，后续若构建/运行出现难以解释的故障，应优先把 Node 升级到 24.9+ 再排查。升级 Node 后需同步复查 `deploy.cmd` 里的版本校验（当前接受 `>=22.19` 或 `>=24`）与 README「环境要求」。
     （`State` 分组可能因枚举值异常报错，但 `OwningProcess` 仍可用于 `Stop-Process`。）
 
 ## 9. 数据与日志位置
