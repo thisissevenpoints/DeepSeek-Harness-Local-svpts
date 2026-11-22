@@ -52,6 +52,8 @@
 
 | 2026-11-20 | 升级 dsh 至 **v0.2.2-rc.5**（39163dd30f70→2e39e70496aa，1045 提交）；壳侧适配逻辑无需变更。烟测 `ws=OPEN`+几何 `overlap:false`、重启闭环 `webUp=true`、LAN `HTTP 200`+`LAN-WS-OPEN`（3280，状态栏「开 3280」）全通过；上游 gate 10/10 通过。清理 4 个孤儿包（`client/ui-settings-plugin-inventory`、`client/ui-settings-plugins`、`credentials/deepseek-account`、`session/tool-working-directory`）。**首次构建因 Windows 提交内存耗尽失败**（详见踩坑 #34），用户关闭部分应用释放 30GB 后构建成功。**上游已将 `engines.node` 提高到 `>=24.9.0`**（本机 v22.23.2 仍可构建，但后续应升级，见 §8-35） |
 
+| 2026-11-23 | 升级 dsh 至 **v0.2.3-alpha.2**（2e39e70496aa→4b399c39a6d1，708 提交）；壳侧适配逻辑无需变更。烟测 `ws=OPEN`+几何 `overlap:false`、重启闭环 `webUp=true`、LAN `HTTP 200`+`LAN-WS-OPEN`（3280，状态栏「开 3280」）全通过；上游 gate 10/10 通过。清理 7 个孤儿包（`experimental/action-cards`、`client-ui-action-cards`、`client-ui-creation-recommendations`、`client-ui-plugin-recommendations`、`creation-recommendations`、`personalized-recommendations`、`plugin-recommendations`）。**本轮提交内存仅剩 1.6GB**，改用 `DSH_GATE_CONCURRENCY=1` 串行构建成功（见踩坑 #34 补充） |
+
 **当前状态**：所有 dsh/壳进程均已停止（干净的关机状态），Ollama 常驻服务在线。2026-08-16 深夜全量回归全部通过（见 §11）。环境随时可启动使用。
 
 ## 2. 目录结构与资产清单
@@ -73,7 +75,7 @@
 │   #   ASCII 名取代中文名后，deploy-win.bat 那层「中文入口→ASCII 转发」的间接已无必要，故合并删除。
 ├── references\          # 设计参考项目（本地拉取；**已加入 .gitignore，永不入库**）
 │
-├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.2-rc.5，2026-11-20 升级）
+├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.3-alpha.2，2026-11-23 升级）
 │   ├── apps\cli\src\bin.ts      # dsh CLI 入口（源模式经 tsx 运行）
 │   ├── apps\web\dist\           # Web 前端构建产物（vite 输出，约 12MB）
 │   ├── packages\*\*\lib\        # 各 TS 包构建产物（tsc/tsdown 输出）
@@ -417,6 +419,7 @@ node --import "$TSX_URL" \
     'free  GB: ' + [math]::Round($os.FreeVirtualMemory/1MB,2)   # 这才是提交余量
     ```
     处置：关闭占用大的应用（本机 Marvis 三个实例合计约 12GB 私有内存是大户），或配置系统托管页面文件（需管理员 + 通常重启）。实测释放到 29.9GB 后同一构建一次通过（381 artifacts）。**注意**：提交耗尽时应用本身也起不来（dsh 插件加载失败、看门狗反复 spawn），不要误判成版本升级引入的故障。
+    **低内存下的可行做法（2026-11-23 实测）**：提交仅剩 **1.6GB** 时，用 **`DSH_GATE_CONCURRENCY=1`** 让 `run-gates` 串行执行，构建仍能完成（383 artifacts、gate 10/10，耗时约 740s，比并行慢但峰值内存低得多）。即：内存紧张时先降并发，而不是直接放弃或去杀别人的进程。
 35. **上游自 v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`**（2026-11-20 发现）：`pnpm install` 会打 `Unsupported engine` 警告。实测本机 **Node v22.23.2 仍能完成构建与全部烟测**，故未强制升级；但这已超出上游声明的支持范围，后续若构建/运行出现难以解释的故障，应优先把 Node 升级到 24.9+ 再排查。升级 Node 后需同步复查 `deploy.cmd` 里的版本校验（当前接受 `>=22.19` 或 `>=24`）与 README「环境要求」。
     （`State` 分组可能因枚举值异常报错，但 `OwningProcess` 仍可用于 `Stop-Process`。）
 
