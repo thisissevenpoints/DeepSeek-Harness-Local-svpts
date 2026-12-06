@@ -35,7 +35,7 @@ DeepSeek Harness 的本地部署套件：把 [deepseek-harness](https://github.c
 | Windows | startrun.cmd | stopexit.cmd | deploy.cmd |
 | Linux / macOS | `./startrun.sh` | `./stopexit.sh` | `./deploy.sh` |
 
-- 首次启动：托盘图标 + 窗口自动打开（loading 页即时反馈，后台就绪后切入真实 UI）
+- 首次启动：托盘图标 + 窗口自动打开（loading 页即时反馈，后台就绪后切入真实 UI；常冷启动约 10–30 秒，**升级 dsh 后第一次启动需现场编译，约 1.5–2 分钟**）
 - 关闭窗口 = 回到托盘，后台继续运行；再次双击启动脚本约 2 秒唤起窗口
 - 界面右上角 ⏻ 按钮：确认后完全退出（前端 + 后台）；其左侧 ⟳ 按钮：确认后彻底重启（前端 + 后台，整个应用 relaunch）
 - 后台崩溃由看门狗自动重启（连续失败有退避与放弃保护）
@@ -78,7 +78,7 @@ dsh 官方 CLI **硬性拒绝** `--host 0.0.0.0`（理由：会向网络暴露�
 ## 环境要求
 
 - Windows 10/11 x64；Node.js ≥ 22.19（或 ≥ 24）；pnpm（仓库内按 `packageManager` 自动采用 11.7.0）
-  - 注：上游自 dsh v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`；实测 Node 22.23 仍可构建与运行，但**推荐 Node 24.9+** 以贴合上游声明
+  - 注：上游自 dsh v0.2.3-alpha.4 起声明 `engines.node ^24.22.3 || >=26.13.1`（此前 v0.2.2-rc.5 起为 `>=24.9.0`）；实测 Node 22.23 仍可构建与运行，但**推荐 Node 24.22.3+** 以贴合上游声明
 - 磁盘/内存：构建期需要约 **8GB 以上可用提交内存**（Windows 若未配置页面文件，提交上限＝物理内存；提交不足会导致 `tsc`/`git` 报 out of memory）
 - Ollama（默认本地模型 qwen3:8b）或 DeepSeek API Key（UI 内配置）
 - 首次使用：`cd desktop && npm install`；在 `dsh-home\` 创建 `.env` 写入 `OLLAMA_PLACEHOLDER_KEY=ollama`（本地无鉴权服务器所需占位凭证）

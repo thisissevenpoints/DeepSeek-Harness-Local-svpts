@@ -25,3 +25,8 @@ dsh-test/install-e2e-result.txt
 # —— 设计参考项目（本地拉取，不入库）——
 references/
 desktop/lan-auth.json
+
+# —— 自制 dsh 插件（独立开发，绝不入库）——
+dsh-plugin-dev/
+dsh-balance-console/
+*dsh-balance-console*/

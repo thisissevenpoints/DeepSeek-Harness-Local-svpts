@@ -807,8 +807,13 @@ function proxyHttp(req, res) {
   // 上游 0.1.2：/ 与 /api 需要 dsh 会话 cookie；LAN 授权 cookie 不传给 dsh
   delete headers.cookie
   if (webAuthCookie) headers.cookie = webAuthCookie
+  // 局域网客户端可能随时断开（手机锁屏/切网）；两侧 socket 都要吞掉 EPIPE/ECONNRESET，
+  // 否则会冒泡成 uncaughtException（2026-12-07 实测）
+  req.on('error', () => { try { p.destroy() } catch { /* ignore */ } })
+  res.on('error', () => { try { p.destroy() } catch { /* ignore */ } })
   const p = http.request({ host: '127.0.0.1', port: webPort, path: req.url, method: req.method, headers }, (pres) => {
     res.writeHead(pres.statusCode, pres.headers)
+    pres.on('error', () => { try { res.destroy() } catch { /* ignore */ } })
     pres.pipe(res)
   })
   p.on('error', () => { try { res.writeHead(502); res.end('Bad Gateway') } catch { /* ignore */ } })
@@ -819,6 +824,7 @@ function proxyUpgrade(req, socket, head) {
   const headers = { ...req.headers, host: `127.0.0.1:${webPort}` }
   delete headers.cookie
   if (webAuthCookie) headers.cookie = webAuthCookie
+  socket.on('error', () => { /* 客户端异常断开：吞掉，避免 uncaughtException */ })
   const p = http.request({
     host: '127.0.0.1', port: webPort, path: req.url,
     headers,
@@ -832,6 +838,9 @@ function proxyUpgrade(req, socket, head) {
     lines.push('Connection: Upgrade', 'Upgrade: websocket', '')
     socket.write(lines.join('\r\n') + '\r\n') // 头结束需完整空行 \r\n\r\n（ws 库严格解析）
     if (phead && phead.length) psocket.unshift(phead)
+    // 任一侧异常断开时销毁另一侧；事件必须各自吞掉（2026-12-07 实测 ECONNRESET 冒泡）
+    socket.on('error', () => { try { psocket.destroy() } catch { /* ignore */ } })
+    psocket.on('error', () => { try { socket.destroy() } catch { /* ignore */ } })
     psocket.pipe(socket); socket.pipe(psocket)
   })
   p.on('error', () => { try { socket.destroy() } catch { /* ignore */ } })
@@ -883,6 +892,8 @@ function createLanServer() {
     if (lanAuthorized(req)) proxyUpgrade(req, socket, head)
     else { try { socket.write('HTTP/1.1 403 Forbidden\r\n\r\n'); socket.destroy() } catch { /* ignore */ } }
   })
+  // 畸形请求/客户端中途断开：直接销毁，不让 clientError 变成进程级异常
+  srv.on('clientError', (_err, socket) => { try { socket.destroy() } catch { /* ignore */ } })
   return srv
 }
 
@@ -943,12 +954,15 @@ async function toggleLanProxy() {
     return
   }
   // 防火墙提示（开启时提醒；管理员权限下 netsh 可自动放行，此处仅提示）
-  dialog.showMessageBox(parent, {
-    type: 'info',
-    title: '局域网转发已开启',
-    message: `已监听 0.0.0.0:${port}（转发到本机 dsh）`,
-    detail: `手机/其他设备访问 http://<本机局域网IP>:${port} 会先看到申请页，电脑端确认后即可使用。\n如设备无法连接，请在防火墙放行 TCP ${port} 入站。`,
-  }).catch(() => { /* ignore */ })
+  // 测试钩子 LAN_AUTOAPPROVE=1 下跳过：无头测试没人点掉模态框，会阻塞后续退出
+  if (process.env.DSH_DESKTOP_LAN_AUTOAPPROVE !== '1') {
+    dialog.showMessageBox(parent, {
+      type: 'info',
+      title: '局域网转发已开启',
+      message: `已监听 0.0.0.0:${port}（转发到本机 dsh）`,
+      detail: `手机/其他设备访问 http://<本机局域网IP>:${port} 会先看到申请页，电脑端确认后即可使用。\n如设备无法连接，请在防火墙放行 TCP ${port} 入站。`,
+    }).catch(() => { /* ignore */ })
+  }
 }
 
 function dispatchUiMessage(marker) {
@@ -1009,21 +1023,23 @@ const LOADING_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>De
 .box{text-align:center}.spin{width:32px;height:32px;border:3px solid #374151;border-top-color:#2563eb;border-radius:50%;animation:s 1s linear infinite;margin:0 auto 16px}
 @keyframes s{to{transform:rotate(360deg)}}</style></head>
 <body><div class="box"><div class="spin"></div><div>正在启动 DeepSeek Harness 后台……</div>
-<div style="font-size:12px;color:#9ca3af;margin-top:8px">首次冷启动约需 10-30 秒，请稍候</div></div></body></html>`
+<div style="font-size:12px;color:#9ca3af;margin-top:8px">首次或升级后冷启动约需 10-120 秒，请稍候</div></div></body></html>`
 
 const ERROR_HTML = `<!doctype html><html><head><meta charset="utf-8"><title>DeepSeek Harness</title>
 <style>body{font-family:system-ui;display:flex;align-items:center;justify-content:center;height:100vh;margin:0;background:#111827;color:#e5e7eb}
 .box{max-width:420px;text-align:center;line-height:1.7}
 code{background:#1f2937;padding:2px 6px;border-radius:4px;font-size:12px}</style></head>
 <body><div class="box"><h2>后台服务启动失败</h2>
-<p>90 秒内未就绪。请查看 <code>desktop\\watchdog.log</code> 与 <code>desktop\\dsh-web.log</code>。</p>
+<p>3 分钟内未就绪。请查看 <code>desktop\\watchdog.log</code> 与 <code>desktop\\dsh-web.log</code>。</p>
 <p>可双击 <code>stopexit.cmd</code> 清理后，再双击 <code>startrun.cmd</code> 重试。</p></div></body></html>`
 
 async function bootWindowInto(w) {
-  const up = await waitFor(isWebUp, 90000)
+  // 升级后首次冷启动需 tsx 现场编译，可能超过 2 分钟（2026-12-07 实测约 120s），
+  // 因此与看门狗 BOOT_TIMEOUT_MS 对齐，避免后端稍后已就绪但窗口已显示失败页。
+  const up = await waitFor(isWebUp, BOOT_TIMEOUT_MS)
   slog(`bootWindow: waitWebUp=${up}`)
   if (!up) {
-    slog('bootWindow: TIMEOUT — 90s 内后台未就绪')
+    slog('bootWindow: TIMEOUT — 180s 内后台未就绪')
     await w.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(ERROR_HTML))
     return false
   }
@@ -1089,7 +1105,27 @@ async function openShellWindow() {
   // 立即显示 loading 页（即时反馈），后台就绪后切入真实 UI
   await win.loadURL('data:text/html;charset=utf-8,' + encodeURIComponent(LOADING_HTML))
   const ok = await bootWindowInto(win)
-  if (!ok) return
+  if (!ok) {
+    if (SMOKE) {
+      // 烟测兜底：启动失败也要留下诊断并退出，避免测试永久挂起
+      try {
+        const img = await win.webContents.capturePage()
+        fs.writeFileSync(path.join(DIR, 'smoke.png'), img.toPNG())
+      } catch { /* 截图尽力而为 */ }
+      try {
+        fs.writeFileSync(path.join(DIR, 'smoke.txt'), JSON.stringify({
+          bootFailed: true,
+          title: '后台服务启动失败',
+          url: win.webContents.getURL(),
+        }))
+      } catch { /* 诊断尽力而为 */ }
+      slog('smoke: backend boot failed, diagnostics saved, quitting')
+      quitting = true
+      killOwnedBackend()
+      app.quit()
+    }
+    return
+  }
 
   if (process.env.DSH_DESKTOP_CLOSEWIN === '1') {
     slog('closewin (test hook): closing window, staying in tray')
@@ -1105,7 +1141,7 @@ async function openShellWindow() {
   if (process.env.DSH_DESKTOP_AUTOCLICKRESTART === '1') {
     if (process.argv.includes('--dsh-restarted')) {
       // 重启后的实例：等新看门狗把后台拉起，验证闭环后停后台退出
-      const up = await waitFor(isWebUp, 90000)
+      const up = await waitFor(isWebUp, BOOT_TIMEOUT_MS)
       slog(`autoclickrestart (test hook): restarted instance confirmed, webUp=${up}, pid=${process.pid}`)
       quitting = true
       killOwnedBackend()
@@ -1178,6 +1214,7 @@ async function openShellWindow() {
     await new Promise(r => setTimeout(r, 35000))
     slog('autoclicklan done, quitting')
     quitting = true
+    killOwnedBackend() // 测试钩子直接 app.quit 不会走托盘退出的停后台路径，须显式停止
     app.quit()
   }
   if (process.env.DSH_DESKTOP_AUTOMIGRATETEST === '1') {

@@ -54,6 +54,8 @@
 
 | 2026-11-23 | 升级 dsh 至 **v0.2.3-alpha.2**（2e39e70496aa→4b399c39a6d1，708 提交）；壳侧适配逻辑无需变更。烟测 `ws=OPEN`+几何 `overlap:false`、重启闭环 `webUp=true`、LAN `HTTP 200`+`LAN-WS-OPEN`（3280，状态栏「开 3280」）全通过；上游 gate 10/10 通过。清理 7 个孤儿包（`experimental/action-cards`、`client-ui-action-cards`、`client-ui-creation-recommendations`、`client-ui-plugin-recommendations`、`creation-recommendations`、`personalized-recommendations`、`plugin-recommendations`）。**本轮提交内存仅剩 1.6GB**，改用 `DSH_GATE_CONCURRENCY=1` 串行构建成功（见踩坑 #34 补充） |
 
+| 2026-12-07 | 升级 dsh 至 **v0.2.3-alpha.4**（4b399c39a6d1→da0d9842537f，1887 提交）；上游鉴权/WS/CLI 接口均未变（token 行、`/api/remote.mux`、`--port/--no-open` 照常）。烟测 `ws=OPEN`+几何 `overlap:false`+5 顶栏按钮/4 备份按钮、重启闭环 `webUp=true`、LAN `HTTP 200`+`WS OPEN`（3280，状态栏「开 3280」）全通过；上游 gate 10/10 通过。清理 3 个孤儿包（`core/tool-executor-native`、`core/tool-executor-ptc`、`document/tool-office`）。**本轮实测并修复两个壳缺陷**：①升级后首次冷启动约 97–120 秒，超过窗口原 90 秒等待 → 统一改为 `BOOT_TIMEOUT_MS`（180 秒），烟测启动失败也会落盘退出；②LAN 测试钩子在模态信息框未关时 `app.quit()` 被阻塞且后台未停止，代理 socket 未处理 ECONNRESET → 测试模式跳过信息框、钩子退出前停后台、HTTP/WS 两侧补齐错误处理（见 §8-36）。另：核查自制插件 `dsh-balance-console` 从未入库（`git grep`/`git ls-files`/`git log -S` 均为空），已在 `.gitignore` 增加 `dsh-plugin-dev/`、`dsh-balance-console/`、`*dsh-balance-console*/` 防御规则 |
+
 **当前状态**：所有 dsh/壳进程均已停止（干净的关机状态），Ollama 常驻服务在线。2026-08-16 深夜全量回归全部通过（见 §11）。环境随时可启动使用。
 
 ## 2. 目录结构与资产清单
@@ -75,7 +77,7 @@
 │   #   ASCII 名取代中文名后，deploy-win.bat 那层「中文入口→ASCII 转发」的间接已无必要，故合并删除。
 ├── references\          # 设计参考项目（本地拉取；**已加入 .gitignore，永不入库**）
 │
-├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.3-alpha.2，2026-11-23 升级）
+├── deepseek-harness\            # dsh 源码仓库（git master，v0.2.3-alpha.4，2026-12-07 升级）
 │   ├── apps\cli\src\bin.ts      # dsh CLI 入口（源模式经 tsx 运行）
 │   ├── apps\web\dist\           # Web 前端构建产物（vite 输出，约 12MB）
 │   ├── packages\*\*\lib\        # 各 TS 包构建产物（tsc/tsdown 输出）
@@ -111,6 +113,8 @@
     ├── DSH-部署报告.md           # 部署报告（验收记录、命令清单、风险提示）
     ├── no-runtime-context.yml    # 本地小模型 headless 补丁（见 §8-1）
     ├── probe-ws.cjs              # WS 就绪探测工具（复用 desktop 的 ws 依赖，见 §7）
+    ├── lan-probe.cjs             # LAN 转发验证：申请授权 → 带 Cookie 访问 → WS 探测（用法：node lan-probe.cjs <端口> [局域网IP]）
+    ├── to-gbk-crlf.js            # .cmd/.bat 编码转换工具（UTF-8 → GBK+CRLF 并回读校验，见 §8-16）
     ├── surgical-clean.js         # 升级清理工具：构建产物 + 孤儿包目录 + 空组目录（替代失效的上游 clean，支持 --dry-run，见 §8-32）
     ├── webtest-web.log           # 2026-08-16 全量回归：Web 模式运行日志
     ├── fulltest-aug16\hello.txt  # 2026-08-16 全量回归 headless 产物（内容 "Hello"）
@@ -209,7 +213,7 @@ OLLAMA_PLACEHOLDER_KEY=ollama
 ### 启动（日常推荐）
 
 双击 `startrun.cmd`（启动器窗口约 4 秒自动关闭）：
-- **首次启动**：托盘图标立即出现 + 应用窗口自动打开（先显示 loading 页即时反馈，后台就绪后切入真实 UI，约 10-30 秒）；
+- **首次启动**：托盘图标立即出现 + 应用窗口自动打开（先显示 loading 页即时反馈，后台就绪后切入真实 UI，约 10-30 秒；**升级 dsh 后第一次启动需 tsx 现场编译，实测约 1.5–2 分钟**，壳会等到最长 3 分钟）；
 - **已在运行**：通过 Electron 单实例锁的 second-instance 事件直接**唤起窗口**（约 2 秒）。
 
 ### 托盘行为
@@ -256,7 +260,7 @@ Windows 的动态保留段会漂移（见 §8-6），固定端口迟早被圈进
 
 1. `<DSH 端口>` 无服务：`cmd /c pnpm dsh web --port <选定端口> --no-open` 拉起（cwd=仓库根，注入 `DSH_HOME`；`--no-open` 避免 0.1.2 自动开浏览器）；
 2. 健康巡检每 5 秒；**任何 HTTP 响应（含启动期 404）即视为存活**；
-3. **宕机判定以子进程存活为准**（无固定宽限时间）：进程活着就视为"启动中/运行中"绝不误杀（dsh 冷启动随负载波动 10-30 秒）；进程死亡且端口不通才重启；进程存活但 3 分钟不监听视为卡死强制重启；
+3. **宕机判定以子进程存活为准**（无固定宽限时间）：进程活着就视为"启动中/运行中"绝不误杀（dsh 常规冷启动随负载波动 10-30 秒；**升级后首次启动需 tsx 现场编译，实测约 1.5–2 分钟**）；进程死亡且端口不通才重启；进程存活但 3 分钟不监听视为卡死强制重启；
 4. 崩溃自动重启；连续 4 次真正不可达进入"放弃重启但持续监测"状态（后台恢复后自动复位，不再永久死锁）；
 5. 清理双保险：taskkill 进程树 + 按选定端口监听 PID 兜底（防 tree-kill 漏杀孙进程占端口）；
 6. 选定端口已有外部实例：仅监控不接管也不杀；外部实例退出后自动拉起自己的实例；
@@ -265,7 +269,7 @@ Windows 的动态保留段会漂移（见 §8-6），固定端口迟早被圈进
 
 ### 窗口加载逻辑
 
-1. 窗口先显示 loading 页（即时反馈）→ 等待选定端口就绪（最长 90 秒，超时显示内嵌错误页含排查指引）；
+1. 窗口先显示 loading 页（即时反馈）→ 等待选定端口就绪（最长 180 秒，与看门狗启动兜底一致；超时显示内嵌错误页含排查指引。2026-12-07 因升级后首次启动约 120 秒超过原 90 秒上限而调高，见 §8-36）；
 2. `ws` 包握手探测 `/api/remote.mux`（需会话 cookie，open 视为就绪）；
 3. 加载真实 UI；检测到页面 "Failed to load plugins" 时自动等待并重载（最多 7 次，总时限约 2 分钟）。
 
@@ -412,6 +416,7 @@ node --import "$TSX_URL" \
     Get-NetTCPConnection -LocalPort 3180 -ErrorAction SilentlyContinue |
       Select-Object State,OwningProcess -Unique
     ```
+    （`State` 分组可能因枚举值异常报错，但 `OwningProcess` 仍可用于 `Stop-Process`。）
 34. **Windows「提交内存」耗尽会让构建和 git 直接失败，且与物理内存无关**（2026-11-20 实测）：本机**未配置页面文件**（`AutomaticManagedPagefile = False`，`Win32_PageFileUsage` 为空），因此**提交上限 = 物理内存 95.6GB**。当其它应用把它占到 95.1GB（仅剩 0.5GB）时，`tsc` 报 `Fatal process out of memory: Zone`、`git status` 报 `fatal: Out of memory, malloc failed (tried to allocate 1048576 bytes)` —— 而任务管理器显示的**物理内存仍剩 36GB**，极易误判为"内存充足、是代码问题"。**判据**：
     ```powershell
     $os = Get-CimInstance Win32_OperatingSystem
@@ -420,8 +425,8 @@ node --import "$TSX_URL" \
     ```
     处置：关闭占用大的应用（本机 Marvis 三个实例合计约 12GB 私有内存是大户），或配置系统托管页面文件（需管理员 + 通常重启）。实测释放到 29.9GB 后同一构建一次通过（381 artifacts）。**注意**：提交耗尽时应用本身也起不来（dsh 插件加载失败、看门狗反复 spawn），不要误判成版本升级引入的故障。
     **低内存下的可行做法（2026-11-23 实测）**：提交仅剩 **1.6GB** 时，用 **`DSH_GATE_CONCURRENCY=1`** 让 `run-gates` 串行执行，构建仍能完成（383 artifacts、gate 10/10，耗时约 740s，比并行慢但峰值内存低得多）。即：内存紧张时先降并发，而不是直接放弃或去杀别人的进程。
-35. **上游自 v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`**（2026-11-20 发现）：`pnpm install` 会打 `Unsupported engine` 警告。实测本机 **Node v22.23.2 仍能完成构建与全部烟测**，故未强制升级；但这已超出上游声明的支持范围，后续若构建/运行出现难以解释的故障，应优先把 Node 升级到 24.9+ 再排查。升级 Node 后需同步复查 `deploy.cmd` 里的版本校验（当前接受 `>=22.19` 或 `>=24`）与 README「环境要求」。
-    （`State` 分组可能因枚举值异常报错，但 `OwningProcess` 仍可用于 `Stop-Process`。）
+35. **上游自 v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`，v0.2.3-alpha.4 起改为 `^24.22.3 || >=26.13.1`**（2026-11-20 / 2026-12-07 发现）：`pnpm install` 会打 `Unsupported engine` 警告。实测本机 **Node v22.23.2 仍能完成构建与全部烟测**，故未强制升级；但这已超出上游声明的支持范围，后续若构建/运行出现难以解释的故障，应优先把 Node 升级到上游声明版本再排查。升级 Node 后需同步复查 `deploy.cmd` 里的版本校验（当前接受 `>=22.19` 或 `>=24`）与 README「环境要求」。
+36. **升级 dsh 后第一次启动会因 tsx 冷缓存编译耗时约 2 分钟，超过旧窗口等待上限（2026-12-07 实测）**：本轮升级到 0.2.3-alpha.4 后首次 `pnpm dsh web` 用了约 97–120 秒才监听（`bootWindow: waitWebUp=false`、`TIMEOUT — 90s 内后台未就绪`，窗口停在错误页；约 30 秒后后端其实已就绪）。**修复**：`bootWindowInto` 的等待与重启测试钩子统一改为 `BOOT_TIMEOUT_MS`（180 秒），loading 页提示改为"首次或升级后冷启动约 10–120 秒"，错误页改为"3 分钟内未就绪"；烟测在启动失败时也会写 `smoke.txt`（`bootFailed:true`）并退出，不再永久挂起。**同轮 LAN 测试暴露两个壳缺陷**：① `AUTOCLICKLAN` 钩子在"局域网已开启"信息框（模态）还开着时直接 `app.quit()`，退出被阻塞且后台未被停止——现测试模式（`LAN_AUTOAPPROVE=1`）跳过该信息框，且钩子退出前显式 `killOwnedBackend()`；② LAN 反向代理的 HTTP/WS 转发未处理客户端异常断开，探测脚本关闭 WS 时触发 `uncaughtException: read ECONNRESET`——现已给请求/响应/socket 两侧补齐 error 处理与 `clientError` 兜底。
 
 ## 9. 数据与日志位置
 
