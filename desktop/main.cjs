@@ -308,6 +308,8 @@ async function watchdogTick() {
   }
   // 2) 健康巡检
   const probe = await probeWeb()
+  // 等待期间可能已进入退出流程（如烟测 quit/killOwnedBackend）：每个 await 之后都要复查，防止退出中又拉起新实例
+  if (quitting) return
   if (probe.up) {
     if (failures > 0 || givingUp) {
       wlog('backend healthy again, resetting failure counter')
@@ -347,6 +349,7 @@ async function watchdogTick() {
     failures = 0
     return
   }
+  if (quitting) return
   // 重启前先探测端口：外部进程占用（如哑进程占端口但不响应 HTTP）时
   // 不反复 spawn（bind 必失败），改为等待外部实例退出后自动接管
   if (await portInUse(webPort)) {
@@ -354,6 +357,7 @@ async function watchdogTick() {
     failures = 0 // 不计入失败，避免触发放弃上限
     return
   }
+  if (quitting) return
   killOwnedBackend()
   startDsh()
 }
@@ -1228,7 +1232,15 @@ async function openShellWindow() {
     app.quit()
   }
   if (SMOKE) {
-    await new Promise(r => setTimeout(r, 4000))
+    // 等待状态栏后端探测落定再取样（高负载/升级后首启时页面异步数据可能较慢；最多等 25 秒）
+    for (let i = 0; i < 25; i++) {
+      const settled = await win.webContents.executeJavaScript(
+        `document.querySelector('#dsh-desktop-statusbar .st-backend')?.textContent !== '检测中…'`,
+      ).catch(() => false)
+      if (settled) break
+      await new Promise(r => setTimeout(r, 1000))
+    }
+    await new Promise(r => setTimeout(r, 1000))
     const img = await win.webContents.capturePage()
     fs.writeFileSync(path.join(DIR, 'smoke.png'), img.toPNG())
     const diag = await win.webContents.executeJavaScript(`(async () => {

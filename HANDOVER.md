@@ -58,6 +58,8 @@
 
 | 2026-12-13 | 升级 dsh 至 **v0.3.0-rc.1**（da0d9842537f→bb6cdc3826，765 提交；**次版本号提升** 0.2.x→0.3.0）；本机 Node 同步升级到 **v26.14.0**（系统安装，满足上游 `^24.22.3 || >=26.13.1`）。上游 token 启动行、`/api/remote.mux`、`--port/--no-open` 接口均未变；profile `dsh.profile.bundles` 格式未变。烟测 `ws=OPEN`+几何 `overlap:false`+5 顶栏按钮/4 备份按钮（页面版本 `0.3.0-rc.1-bb6cdc3`）、重启闭环 `webUp=true`、LAN `HTTP 200`+`WS OPEN` 全通过；上游 gate **11/11** 通过（新增 Computer Use animator，总耗时 1086s）。清理 8 个孤儿包（`experimental/client-ui-environment`、`deepseek-chat-import`、`environment`、`environment-local`、`environment-ssh`、`environment-ssh-config`、`tool-environment`、`fs/fs-env`）。**端口环境**：3180 被 Windows 保留段圈住（EACCES）→ 自动选 2180；LAN 3280/4280 同样 EACCES → 自动回退 5280，回退机制再次生效。**Node 26 实测无加载问题**：构建与全部测试通过，`Unsupported engine` 警告消失；自制插件 `dsh-balance-console`（`engines.dsh >=0.2.0 <0.3.0`）在 `0.3.0-rc.1` 预发布语义下仍正常加载（页面显示余额），无兼容性跳过告警 |
 
+| 2026-12-17 | 升级 dsh 至 **v0.3.0-rc.3**（bb6cdc3826→d87fa15ef2，355 提交；tag `dsh-v0.3.0-rc.3`，master 为 release 分支同步合并）。上游鉴权/WS/CLI/连接层代码与 rc.1 相同（本轮上游改动为 telemetry、CUA 默认启用、user-questions 超时等）。构建 gate **11/11** 通过（1452.9s，Node 26.14.0）；清理 8 个孤儿包（`experimental/app-cast`、`cua`、`cua-animations`、`cua-bundle`、`cua-macos`、`cua-mcp`、`cua-windows`、`frame-forwarding`，上游将 CUA 移入 `packages/computer-use/`）。烟测（页面版本 `0.3.0-rc.3-d87fa15`、`ws=OPEN`、几何 `overlap:false`、5 顶栏按钮/4 备份按钮、状态栏「后端在线」+页面「连接成功」）、重启闭环 `webUp=true`、LAN `HTTP 200`+`WS OPEN`（状态栏「开 5280」，3280/4280 EACCES 回退）全部通过；3180 仍被保留段占用 → 自动选 2180。**本轮修复两个壳缺陷**：① 退出竞态——进行中的 watchdog tick 在 `quitting` 置位后仍可能重启后台，产生孤儿 dsh（已在每个 `await` 后复查 `quitting`）；② 烟测改为先等待状态栏后端探测落定（最多 25 秒）再取样，适配重负载下页面异步数据落定变慢。**观察**：本机 20 核被其它应用占用 85–100% 时，rc.3 页面客户端连接层（15 秒就绪超时，rc.1↔rc.3 代码相同）会先超时重试 1–2 次后才连上（约 20–40 秒，自动恢复）；已记录见 §8-38 |
+
 **当前状态**：所有 dsh/壳进程均已停止（干净的关机状态），Ollama 常驻服务在线。2026-08-16 深夜全量回归全部通过（见 §11）。环境随时可启动使用。
 
 ## 2. 目录结构与资产清单
@@ -79,7 +81,7 @@
 │   #   ASCII 名取代中文名后，deploy-win.bat 那层「中文入口→ASCII 转发」的间接已无必要，故合并删除。
 ├── references\          # 设计参考项目（本地拉取；**已加入 .gitignore，永不入库**）
 │
-├── deepseek-harness\            # dsh 源码仓库（git master，v0.3.0-rc.1，2026-12-13 升级）
+├── deepseek-harness\            # dsh 源码仓库（git master，v0.3.0-rc.3，2026-12-17 升级）
 │   ├── apps\cli\src\bin.ts      # dsh CLI 入口（源模式经 tsx 运行）
 │   ├── apps\web\dist\           # Web 前端构建产物（vite 输出，约 12MB）
 │   ├── packages\*\*\lib\        # 各 TS 包构建产物（tsc/tsdown 输出）
@@ -116,6 +118,7 @@
     ├── no-runtime-context.yml    # 本地小模型 headless 补丁（见 §8-1）
     ├── probe-ws.cjs              # WS 就绪探测工具（复用 desktop 的 ws 依赖，见 §7）
     ├── lan-probe.cjs             # LAN 转发验证：申请授权 → 带 Cookie 访问 → WS 探测（用法：node lan-probe.cjs <端口> [局域网IP]）
+    ├── mux-probe.cjs             # 直连宿主验证 remote 事件流握手（token→cookie→WS /api/remote.mux→open $events→等 ready；用法：node mux-probe.cjs <端口> [dsh日志路径]）
     ├── to-gbk-crlf.js            # .cmd/.bat 编码转换工具（UTF-8 → GBK+CRLF 并回读校验，见 §8-16）
     ├── surgical-clean.js         # 升级清理工具：构建产物 + 孤儿包目录 + 空组目录（替代失效的上游 clean，支持 --dry-run，见 §8-32）
     ├── webtest-web.log           # 2026-08-16 全量回归：Web 模式运行日志
@@ -429,6 +432,8 @@ node --import "$TSX_URL" \
     **低内存下的可行做法（2026-11-23 实测）**：提交仅剩 **1.6GB** 时，用 **`DSH_GATE_CONCURRENCY=1`** 让 `run-gates` 串行执行，构建仍能完成（383 artifacts、gate 10/10，耗时约 740s，比并行慢但峰值内存低得多）。即：内存紧张时先降并发，而不是直接放弃或去杀别人的进程。
 35. **上游自 v0.2.2-rc.5 起声明 `engines.node >= 24.9.0`，v0.2.3-alpha.4 起改为 `^24.22.3 || >=26.13.1`**（2026-11-20 / 2026-12-07 发现）：`pnpm install` 会打 `Unsupported engine` 警告。此前本机 Node v22.23.2 实测仍能完成构建与全部烟测，故未强制升级。**2026-12-13 本机已升级到 Node v26.14.0（系统安装 `C:\Program Files\nodejs`）**：依赖安装、构建（gate 11/11）与烟测/重启/LAN 全部通过，`Unsupported engine` 警告消失，无需再按旧版规避。注意：`deploy.cmd` 的版本校验当前仍接受 `>=22.19` 或 `>=24`（Node 26 走 `>=24` 分支通过）；若后续收紧校验，需同步 README「环境要求」并按 §8-16 处理 `.cmd` 编码。
 36. **升级 dsh 后第一次启动会因 tsx 冷缓存编译耗时约 2 分钟，超过旧窗口等待上限（2026-12-07 实测）**：本轮升级到 0.2.3-alpha.4 后首次 `pnpm dsh web` 用了约 97–120 秒才监听（`bootWindow: waitWebUp=false`、`TIMEOUT — 90s 内后台未就绪`，窗口停在错误页；约 30 秒后后端其实已就绪）。**修复**：`bootWindowInto` 的等待与重启测试钩子统一改为 `BOOT_TIMEOUT_MS`（180 秒），loading 页提示改为"首次或升级后冷启动约 10–120 秒"，错误页改为"3 分钟内未就绪"；烟测在启动失败时也会写 `smoke.txt`（`bootFailed:true`）并退出，不再永久挂起。**同轮 LAN 测试暴露两个壳缺陷**：① `AUTOCLICKLAN` 钩子在"局域网已开启"信息框（模态）还开着时直接 `app.quit()`，退出被阻塞且后台未被停止——现测试模式（`LAN_AUTOAPPROVE=1`）跳过该信息框，且钩子退出前显式 `killOwnedBackend()`；② LAN 反向代理的 HTTP/WS 转发未处理客户端异常断开，探测脚本关闭 WS 时触发 `uncaughtException: read ECONNRESET`——现已给请求/响应/socket 两侧补齐 error 处理与 `clientError` 兜底。
+37. **退出竞态：watchdog tick 在 `await probeWeb()` 之后未复查 `quitting`，退出过程中会再拉起一个孤儿 dsh（2026-12-17 实测）**：烟测块执行 `quitting = true; killOwnedBackend(); app.quit()` 后，`taskkill` 在高负载下耗时约 7 秒；期间一个在 `quitting` 置位前已开始、正卡在 `await probeWeb()` 的 tick 恢复执行，看到后端不可达 → `spawned dsh`，随后 Electron 退出，留下无人管理的 dsh 进程占住端口。**修复**：`watchdogTick` 在 `probeWeb`、`probeBind`、`portInUse` 每个 `await` 之后都加 `if (quitting) return` 复查（原则：任何会 `await` 的巡检路径在 await 之后、执行副作用之前都要复查退出标志）。
+38. **dsh 0.3.0-rc.3 页面客户端连接层 15 秒就绪超时在机器高负载下会先失败 1–2 次再自动重连（2026-12-17 观察）**：症状为 `shell.log` 的 `[connection] generation is still not ready after 3000ms` → `connection generation was not ready within 15000ms; cancelling generation` → `connection lost, retry #N`，页面短暂显示"重新连接中..."、状态栏可能显示"检测中…/后端离线"，随后（约 20–40 秒内）重试成功并显示"连接成功"、"后端在线"。排查结论：连接层代码 rc.1↔rc.3 完全相同（仅 package.json 版本号），宿主空闲时用 `dsh-test/mux-probe.cjs` 直连 `$events` 流 25–35ms 即收到 ready 帧；当时本机 20 核被其它应用（IDE、PowerToys、后台工具等）占用 85–100%，且外网 `api.deepseek.com` 偶发 5 秒超时，属于高负载下的时序挤压，重试机制可自愈。**壳侧配合**：① 烟测钩子改为先轮询状态栏 `.st-backend` 直到不再是"检测中…"（最多 25 秒）再截图/取样，避免高负载下把未落定的"检测中…"误判为回归；② 该症状下的 `[cordis-client-runner] syncing inspect providers failed ... Failed to fetch` 也是连接未就绪的伴随现象，重连后消失。若未来在低负载机器上仍频繁出现，再考虑升级 Node 或对比上游后续版本。
 
 ## 9. 数据与日志位置
 
