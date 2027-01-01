@@ -40,6 +40,13 @@ if errorlevel 1 (
     )
     goto :RESTART
 )
+rem    pnpm 兜底：Windows Explorer 在合并 PATH 超过约 4095 字符时会静默丢弃整段用户级 PATH，
+rem    双击启动的进程因此可能找不到 pnpm；这里把常见 pnpm 安装目录补回会话 PATH（%PNPM_HOME% 通常仍在）。
+%SystemRoot%\System32\where.exe pnpm >nul 2>nul
+if not errorlevel 1 goto :PNPM_OK
+if defined PNPM_HOME if exist "%PNPM_HOME%\bin\pnpm.cmd" set "PATH=%PNPM_HOME%\bin;%PATH%"
+if exist "%LOCALAPPDATA%\pnpm\bin\pnpm.cmd" set "PATH=%LOCALAPPDATA%\pnpm\bin;%PATH%"
+if exist "%APPDATA%\npm\pnpm.cmd" set "PATH=%APPDATA%\npm;%PATH%"
 %SystemRoot%\System32\where.exe pnpm >nul 2>nul
 if errorlevel 1 (
     echo [!] 未找到 pnpm，尝试自动安装……
@@ -48,8 +55,11 @@ if errorlevel 1 (
         echo [x] pnpm 自动安装失败，请手动安装后重跑：npm install -g pnpm
         goto :FAIL
     )
+    rem npm 全局目录（%APPDATA%\npm）可能不在当前 PATH 中（如被 Explorer 丢弃），补回后再重启本脚本
+    if exist "%APPDATA%\npm\pnpm.cmd" set "PATH=%APPDATA%\npm;%PATH%"
     goto :RESTART
 )
+:PNPM_OK
 echo [v] git / node / pnpm 就绪
 
 rem 2) 目标目录冲突检查

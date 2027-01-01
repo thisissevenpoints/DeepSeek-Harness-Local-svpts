@@ -207,6 +207,25 @@ function portInUse(port) {
   })
 }
 
+// dsh 子进程环境：补回常见 pnpm 安装目录
+// Windows Explorer 在合并 PATH 超过约 4095 字符时会静默丢弃整段用户级 PATH（见 HANDOVER §8-41），
+// 双击启动的托盘应用若从 Explorer 继承到被截断的 PATH，`pnpm dsh web` 会报"找不到 pnpm"。
+function dshChildEnv() {
+  const env = { ...process.env, DSH_HOME: DSH_HOME_DIR }
+  const pathKey = Object.keys(env).find((k) => k.toLowerCase() === 'path') || 'PATH'
+  const sep = IS_WIN ? ';' : ':'
+  const candidates = [
+    process.env.PNPM_HOME ? path.join(process.env.PNPM_HOME, 'bin') : '',
+    process.env.LOCALAPPDATA ? path.join(process.env.LOCALAPPDATA, 'pnpm', 'bin') : '',
+    process.env.APPDATA ? path.join(process.env.APPDATA, 'npm') : '',
+  ].filter((d) => d && fs.existsSync(d))
+  const current = String(env[pathKey] || '').split(sep).filter(Boolean)
+  const known = new Set(current.map((p) => p.toLowerCase()))
+  const prepend = candidates.filter((d) => !known.has(d.toLowerCase()))
+  if (prepend.length) env[pathKey] = [...prepend, ...current].join(sep)
+  return env
+}
+
 function startDsh() {
   const out = fs.openSync(path.join(DIR, 'dsh-web.log'), 'a')
   launchToken = null // 新进程 token 变化，重置以便重新解析
@@ -214,7 +233,7 @@ function startDsh() {
   if (IS_WIN) {
     dshChild = spawn('cmd', ['/c', `pnpm dsh web --port ${webPort} --no-open`], {
       cwd: REPO_DIR,
-      env: { ...process.env, DSH_HOME: DSH_HOME_DIR },
+      env: dshChildEnv(),
       windowsHide: true,
       stdio: ['ignore', out, out],
     })
@@ -222,7 +241,7 @@ function startDsh() {
     // POSIX: 直接 spawn pnpm（detached 独立进程组，便于整组终止）
     dshChild = spawn('pnpm', ['dsh', 'web', '--port', String(webPort), '--no-open'], {
       cwd: REPO_DIR,
-      env: { ...process.env, DSH_HOME: DSH_HOME_DIR },
+      env: dshChildEnv(),
       detached: true,
       stdio: ['ignore', out, out],
     })

@@ -42,11 +42,19 @@ if not defined NODE_OK (
 )
 echo   [v] Node.js %NODE_VER% 满足要求
 
+rem    pnpm 兜底：Windows Explorer 在合并 PATH 超过约 4095 字符时会静默丢弃整段用户级 PATH，
+rem    双击启动的进程因此可能找不到 pnpm；这里把常见 pnpm 安装目录补回会话 PATH（%PNPM_HOME% 通常仍在）。
+%SystemRoot%\System32\where.exe pnpm >nul 2>nul
+if not errorlevel 1 goto :PNPM_OK
+if defined PNPM_HOME if exist "%PNPM_HOME%\bin\pnpm.cmd" set "PATH=%PNPM_HOME%\bin;%PATH%"
+if exist "%LOCALAPPDATA%\pnpm\bin\pnpm.cmd" set "PATH=%LOCALAPPDATA%\pnpm\bin;%PATH%"
+if exist "%APPDATA%\npm\pnpm.cmd" set "PATH=%APPDATA%\npm;%PATH%"
 %SystemRoot%\System32\where.exe pnpm >nul 2>nul
 if errorlevel 1 (
     echo   [x] 未找到 pnpm（安装：npm install -g pnpm）
     goto :FAIL
 )
+:PNPM_OK
 echo   [v] pnpm 已安装
 
 %SystemRoot%\System32\where.exe git >nul 2>nul
