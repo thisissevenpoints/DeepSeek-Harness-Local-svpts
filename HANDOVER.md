@@ -66,6 +66,8 @@
 
 | 2026-12-31 | 升级 dsh 至 **v0.4.1-alpha.1**（a27af8b272→c66d095128，356 提交；经 v0.4.0-rc.2；tag `dsh-v0.4.1-alpha.1` 即 master）。壳层接口（token 启动行、`/api/remote.mux`、`--port/--no-open`、profile 格式）未变；上游改动为 Cordis fiber 生命周期/`ctx.use` 重构、二进制 RPC 复用 Blob、工具预设调整等（详见 `docs/upgrade-guide/v0.4.1-alpha.1`）。分步 fetch 数秒完成（约 7.8 MiB/s）。清理 475 个构建产物（无孤儿包/空组）；D: 盘曾仅剩 7.5G，`pnpm store prune` 释放 2.2G 后安装构建顺利完成；**本机已配置页面文件，提交内存余量约 113GB**（#34/#40 的提交瓶颈已解除）。构建 **12/12 门禁**通过（247s，Node 26.14.0）。烟测（版本 `0.4.1-alpha.1-c66d095`、端口 3180、`ws=OPEN`、几何 `overlap:false`、5 顶栏按钮/4 备份按钮、状态栏「后端在线」）、重启闭环 `webUp=true`、LAN `HTTP 200`+`WS OPEN`（状态栏「开 3280」）全部通过；自制插件仍按 §8-39 被跳过（按要求忽略） |
 
+| 2027-01-01 | 升级 dsh 至 **v0.4.1-alpha.2**（c66d095128→361c7c02f1，380 提交；tag 即 master）。壳层接口（token 启动行、`/api/remote.mux`、`--port/--no-open`、profile 格式）未变；上游改动主要为 Cordis fiber 生命周期/依赖注入重构与 vendor 4.3.1-alpha.3 等（新增升级指南仅涉及 `fiber.inject`→`fiber.setInject()` 插件内部 API）。构建 **12/12 门禁**通过（188s，Node 26.14.0）；清理 478 个构建产物（无孤儿包/空组）。烟测（版本 `0.4.1-alpha.2-361c7c0`、端口 3180、`ws=OPEN`、几何 `overlap:false`、5 顶栏按钮/4 备份按钮、状态栏「后端在线」）、重启闭环 `webUp=true`、LAN `HTTP 200`+`WS OPEN`（状态栏「开 3280」）全部通过；自制插件仍按 §8-39 被跳过（按要求忽略）。注：本轮 `pnpm install` 因 npm registry 极慢耗时 7m21s（playwright 元数据请求 165–191s） |
+
 **当前状态**：所有 dsh/壳进程均已停止（干净的关机状态），Ollama 常驻服务在线。2026-08-16 深夜全量回归全部通过（见 §11）。环境随时可启动使用。
 
 ## 2. 目录结构与资产清单
@@ -87,7 +89,7 @@
 │   #   ASCII 名取代中文名后，deploy-win.bat 那层「中文入口→ASCII 转发」的间接已无必要，故合并删除。
 ├── references\          # 设计参考项目（本地拉取；**已加入 .gitignore，永不入库**）
 │
-├── deepseek-harness\            # dsh 源码仓库（git master，v0.4.1-alpha.1，2026-12-31 升级）
+├── deepseek-harness\            # dsh 源码仓库（git master，v0.4.1-alpha.2，2027-01-01 升级）
 │   ├── apps\cli\src\bin.ts      # dsh CLI 入口（源模式经 tsx 运行）
 │   ├── apps\web\dist\           # Web 前端构建产物（vite 输出，约 12MB）
 │   ├── packages\*\*\lib\        # 各 TS 包构建产物（tsc/tsdown 输出）
